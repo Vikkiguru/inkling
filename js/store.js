@@ -17,7 +17,7 @@ export const settings = Object.assign(
 export const saveSettings = () => ls.set("inkling.settings", settings);
 
 // ---------- age and level ----------
-export const currentLevel = () => LEVELS[settings.level] || LEVELS[settings.age ? levelForAge(settings.age) : "writer"];
+export const currentLevel = () => LEVELS[settings.level] || LEVELS[levelForAge(settings.age || 5)];
 export function setAge(age) {
   settings.age = age; settings.level = levelForAge(age);
   saveSettings(); ls.set("inkling.run", []);

@@ -168,7 +168,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .age-grid button:active { transform: scale(.95); }
 .level-chip { background: var(--card); box-shadow: var(--shadow); border-radius: 99px; padding: 4px 12px; font-weight: 800; font-size: 15px; }
 .row.col { flex-direction: column; align-items: stretch; }
-.ages { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.ages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .ages button { border: 0; padding: 8px 0; border-radius: 10px; background: var(--soft); font-weight: 800; }
 .ages button[aria-pressed="true"] { background: var(--brand); color: #fff; }
 .nudge { background: var(--card); box-shadow: var(--shadow); border-radius: 16px; padding: 12px 14px; border: 2px solid var(--star); }

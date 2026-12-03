@@ -171,9 +171,7 @@ function settingsView() {
     <div class="settings">
       <div class="row col"><div class="txt"><span>Writer's age</span>
           <small>Sets how strict the stars are: ${currentLevel().icon} <b>${currentLevel().name}</b> level (ages ${currentLevel().ages}).</small></div>
-        <div class="ages">${AGES.map((a) => `<button data-age="${a}" aria-pressed="${settings.age === a}">${a === 10 ? "10+" : a}</button>`).join("")}</div></div>
-      ${toggle("strict", "Strict checking", "Write mode also checks stroke order and direction (where stroke data exists).")}
-      ${toggle("showLetterInWrite", "Show the letter in Write mode", currentLevel().listeningGame ? "Turn off for a listening game: hear the letter, write it from memory." : "The listening game starts at age 7, so the letter is always shown for now.")}
+        <div class="ages">${AGES.map((a) => `<button data-age="${a}" aria-pressed="${settings.age === a}">${a}</button>`).join("")}</div></div>
       ${toggle("sound", "Sound", "Say the letter when it opens and when 🔊 is tapped.")}
       <div class="row"><div class="txt"><span>Sound speed</span><small>Slower is easier to follow.</small></div>
         <div class="seg">${["slower", "slow", "normal"].map((k) => `<button data-speed="${k}" aria-pressed="${settings.speed === k}">${k}</button>`).join("")}</div></div>
@@ -268,7 +266,8 @@ function ageView() {
       <span class="brand">Inkling</span>
       <h1>How old is the writer?</h1>
       <p>So the stars are just right — not too easy, not too hard.</p>
-      <div class="age-grid">${AGES.map((a) => `<button data-age="${a}">${a === 10 ? "10+" : a}</button>`).join("")}</div>
+      <div class="age-grid">${AGES.map((a) => `<button data-age="${a}">${a}</button>`).join("")}</div>
+      <p class="note">Inkling is made for ages 3 to 6.</p>
       <p class="note">Grown-ups can change this any time in ⚙️ Settings. It stays on this device.</p>
     </section>`;
   app.querySelectorAll("[data-age]").forEach((b) => b.addEventListener("click", () => { setAge(+b.dataset.age); route(); }));
@@ -278,7 +277,7 @@ function ageView() {
 function route() {
   clear();
   const parts = (location.hash.slice(1) || "/").split("/").filter(Boolean);
-  if (!settings.age && parts[0] !== "settings" && parts[0] !== "edit") return ageView();
+  if (!AGES.includes(settings.age) && parts[0] !== "settings" && parts[0] !== "edit") return ageView();
   if (!parts.length) return home();
   if (parts[0] === "settings") return settingsView();
   if (parts[0] === "edit" && LISTS[parts[1]]) return editor(parts[1], +parts[2] || 0);

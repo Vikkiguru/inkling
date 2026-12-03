@@ -1,4 +1,4 @@
-// How strictly to grade, by the writer's age. Distances are in units of the 100-unit box.
+// How strictly to grade, by the writer's age (the app is for ages 3–6). Distances are in units of the 100-unit box.
 // checks: "never" = not checked, "hint" = a tip only, "strict" = minus one star when Strict is on, "always" = minus one star.
 export const LEVELS = {
   little: {
@@ -17,28 +17,12 @@ export const LEVELS = {
     direction: "hint", order: "never",
     cheerFrom: 2, gentleTips: true, listeningGame: false,
   },
-  writer: {
-    id: "writer", name: "Writer", icon: "🌿", ages: "7–8",
-    near: 7.5, stars: [0.9, 0.78, 0.55],
-    trace: { tol: 9, follow: 0.6, cover: 0.8 },
-    tooSmall: 14, missingCap: 1, squashMax: 1.6,
-    direction: "strict", order: "strict",
-    cheerFrom: 2, gentleTips: false, listeningGame: true,
-  },
-  pro: {
-    id: "pro", name: "Pro", icon: "🌳", ages: "9–10+",
-    near: 6.5, stars: [0.93, 0.85, 0.65],
-    trace: { tol: 8, follow: 0.7, cover: 0.85 },
-    tooSmall: 16, missingCap: 1, squashMax: 1.4,
-    direction: "always", order: "always",
-    cheerFrom: 3, gentleTips: false, listeningGame: true,
-  },
 };
 
-export const LEVEL_ORDER = ["little", "learner", "writer", "pro"];
-export const AGES = [3, 4, 5, 6, 7, 8, 9, 10];
+export const LEVEL_ORDER = ["little", "learner"];
+export const AGES = [3, 4, 5, 6];
 
-export const levelForAge = (age) => (age <= 4 ? "little" : age <= 6 ? "learner" : age <= 8 ? "writer" : "pro");
+export const levelForAge = (age) => (age <= 4 ? "little" : "learner");
 export const nextLevel = (id) => LEVEL_ORDER[LEVEL_ORDER.indexOf(id) + 1] || null;
 
 /** Does a check of this kind cost a star right now? */

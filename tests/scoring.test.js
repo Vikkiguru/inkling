@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { gradeWriting } from "../js/scoring.js";
 import { densify } from "../js/geometry.js";
 import { EN_STROKES } from "../js/strokes-en.js";
+import { LEVELS } from "../js/levels.js";
 
 const ref = (ch) => ({ strokes: EN_STROKES[ch], points: EN_STROKES[ch].flatMap((s) => densify(s)) });
 // a child's version: smaller, shifted, a little wobbly
@@ -16,11 +17,26 @@ test("every letter written well earns 3 stars", () => {
   }
 });
 
-test("a different letter scores at most 1 star", () => {
-  const pairs = [["O", "L"], ["A", "O"], ["H", "S"], ["T", "M"], ["E", "C"], ["X", "O"], ["B", "V"]];
-  for (const [want, wrote] of pairs) {
-    const r = gradeWriting(ref(want), childish(EN_STROKES[wrote]));
-    assert.ok(r.stars <= 1, `${want} vs ${wrote}: ${r.stars} stars`);
+test("a different letter scores at most 1 star, at every age", () => {
+  const pairs = [["O", "L"], ["A", "O"], ["H", "S"], ["T", "M"], ["X", "O"], ["B", "V"]];
+  for (const level of Object.values(LEVELS)) for (const [want, wrote] of pairs) {
+    const r = gradeWriting(ref(want), childish(EN_STROKES[wrote]), { level });
+    assert.ok(r.stars <= 1, `${level.id}: ${want} vs ${wrote}: ${r.stars} stars`);
+  }
+});
+
+test("a C for an E reads as 'E missing its middle line': Little 2 stars, Learner 1", () => {
+  const r = (level) => gradeWriting(ref("E"), childish(EN_STROKES.C), { level });
+  assert.equal(r(LEVELS.little).missing, 2);
+  assert.equal(r(LEVELS.little).stars, 2);
+  assert.equal(r(LEVELS.learner).stars, 1);
+});
+
+test("very shaky right letters are not mistaken for wrong letters", () => {
+  const shaky = (st, w) => st.map((s) => densify(s, 3).map(([x, y], i) => [x + Math.sin(i * 0.9) * w, y + Math.cos(i * 0.7) * w]));
+  for (const ch of Object.keys(EN_STROKES)) {
+    const r = gradeWriting(ref(ch), shaky(EN_STROKES[ch], 8), { level: LEVELS.little });
+    assert.ok(!r.wrongLetter, `${ch} flagged as wrong letter`);
   }
 });
 
@@ -33,7 +49,6 @@ test("leaving out a line is flagged", () => {
 test("a reversed stroke is detected", () => {
   const strokes = EN_STROKES.T.map((s, i) => (i === 1 ? s.slice().reverse() : s));
   assert.equal(gradeWriting(ref("T"), childish(strokes)).reversed, 1);
-  assert.equal(gradeWriting(ref("T"), childish(strokes), { strict: true }).stars, 2);
 });
 
 test("tiny scribbles are asked to be bigger", () => {

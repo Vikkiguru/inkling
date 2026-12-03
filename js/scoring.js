@@ -4,6 +4,7 @@ import { densify, bounds, nearest, nearestDist, shareWithin, length, isTap } fro
 import { LEVELS, penalises } from "./levels.js";
 
 export const NEAR = 7.5; // default "on the line" distance; each age level sets its own
+const WRONG_LETTER = { near: 6, reach: 0.82 };
 
 /**
  * Line the ink up with the reference: position plus per-axis scale (no rotation), refined by a few rounds of
@@ -51,10 +52,10 @@ const smooth = (errs, half = 3) => errs.map((_, i) => {
 /**
  * @param ref   { strokes?: number[][][], points: number[][] }  – points = dense reference centre-line
  * @param ink   the child's strokes (0..100 units, box coordinates)
- * @param opts  { level: a LEVELS entry (default "writer"), strict: parent's Strict switch }
+ * @param opts  { level: a LEVELS entry (default "learner"), strict: parent's Strict switch }
  * @returns stars 0–3 plus everything needed to explain the grade on screen.
  */
-export function gradeWriting(ref, ink, { strict = false, level = LEVELS.writer } = {}) {
+export function gradeWriting(ref, ink, { strict = false, level = LEVELS.learner } = {}) {
   const near = level.near;
   const raw = ink.map((s) => densify(s));
   const all = raw.flat();
@@ -108,8 +109,21 @@ export function gradeWriting(ref, ink, { strict = false, level = LEVELS.writer }
     if (lose && stars > 1) stars -= 1;
   }
 
+  // Wrong letter? Same for every age: a shaky right letter still reaches nearly all of the letter's lines
+  // at a tight distance, a different letter doesn't. A line already counted as missed is left out here,
+  // so "the right letter minus one line" is judged by the level's own missed-line rule.
+  let from = 0, to = 0;
+  if (missing >= 0) {
+    for (let i = 0; i < missing; i++) from += densify(ref.strokes[i]).length;
+    to = from + densify(ref.strokes[missing]).length;
+  }
+  const rest = refErr.filter((_, i) => i < from || i >= to);
+  const reach = rest.filter((e) => e <= WRONG_LETTER.near).length / Math.max(1, rest.length);
+  const wrongLetter = reach < WRONG_LETTER.reach;
+  if (wrongLetter) stars = Math.min(stars, 1);
+
   return {
-    stars, near, coverage, precision, squash, missing, reversed, order,
+    stars, near, coverage, precision, wrongLetter, squash, missing, reversed, order,
     small: inkSize < 0.4 * refSize,
     fitted, inkErr, refErr,
   };

@@ -213,6 +213,7 @@ export class Board {
   gentleTip(r) {
     if (r.stars === 3) return { tip: "Wonderful! ⭐⭐⭐", kind: "good" };
     if (r.small && r.stars < 2) return { tip: "Make it bigger! 📏", kind: "warn" };
+    if (r.wrongLetter) return { tip: "Hmm, that looks like a different letter. Look at the card and try again 🌟", kind: "warn" };
     if (r.missing >= 0) return { tip: "Great try! One more line — see the orange dashes 🌟", kind: "warn" };
     if (r.reversed >= 0 && mentions(this.level.direction)) return { tip: `Super! Start line ${r.reversed + 1} at the green dot next time ●`, kind: "good" };
     if (r.stars === 2) return { tip: "Very good! 🌟", kind: "good" };
