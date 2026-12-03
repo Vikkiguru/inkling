@@ -4,6 +4,7 @@ import { densify, length, dist, centroid, simplify, resample, isTap, shareWithin
 import { drawGlyph, glyphShape } from "./glyph.js";
 import { gradeWriting, followShare } from "./scoring.js";
 import { strokesFor, hasCustomStrokes, settings, currentLevel } from "./store.js";
+import { letterList } from "./alphabets.js";
 import { penalises, mentions } from "./levels.js";
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -38,6 +39,15 @@ export class Board {
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
     this.start();
+    // the alphabet's other letters, to tell "a shaky அ" from "a different letter"; drawn ahead of time, when idle
+    if (mode === "write") (window.requestIdleCallback || setTimeout)(() => this.rivalLetters());
+  }
+  rivalLetters() {
+    if (!this.rivals) {
+      this.rivalList = letterList(this.L.script).filter((x) => x.ch !== this.L.ch);
+      this.rivals = this.rivalList.map((x) => { const st = strokesFor(x); return st ? st.flatMap((s) => densify(s)) : glyphShape(x.ch, x.script).skeleton; });
+    }
+    return this.rivals;
   }
   destroy() { this.ro.disconnect(); cancelAnimationFrame(this.raf); this.anim = null; }
 
@@ -196,7 +206,7 @@ export class Board {
   // ---------- write: grade at the end ----------
   check() {
     if (!this.ink.length) return this.ui.tip("Write the letter first ✍️", "warn");
-    const r = gradeWriting({ strokes: this.strokes, points: this.refPoints }, this.ink, { strict: settings.strict, level: this.level });
+    const r = gradeWriting({ strokes: this.strokes, points: this.refPoints }, this.ink, { strict: settings.strict, level: this.level, rivals: this.rivalLetters() });
     if (r.tooSmall) return this.ui.tip("Write it bigger — fill the box! 📏", "warn");
     this.result = r;
     this.near = r.near;
@@ -213,7 +223,10 @@ export class Board {
   gentleTip(r) {
     if (r.stars === 3) return { tip: "Wonderful! ⭐⭐⭐", kind: "good" };
     if (r.small && r.stars < 2) return { tip: "Make it bigger! 📏", kind: "warn" };
-    if (r.wrongLetter) return { tip: "Hmm, that looks like a different letter. Look at the card and try again 🌟", kind: "warn" };
+    if (r.wrongLetter) {
+      const other = this.rivalList[r.lookalike]?.ch;
+      return { tip: other ? `That looks like ${other} — let's write ${this.L.ch}! Look at the card 🌟` : "Hmm, that looks like a different letter. Look at the card and try again 🌟", kind: "warn" };
+    }
     if (r.missing >= 0) return { tip: "Great try! One more line — see the orange dashes 🌟", kind: "warn" };
     if (r.reversed >= 0 && mentions(this.level.direction)) return { tip: `Super! Start line ${r.reversed + 1} at the green dot next time ●`, kind: "good" };
     if (r.stars === 2) return { tip: "Very good! 🌟", kind: "good" };

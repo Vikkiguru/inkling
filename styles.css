@@ -29,7 +29,10 @@ a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .loading { text-align: center; padding: 30vh 0; color: var(--muted); }
 .ta { font-family: "Noto Sans Tamil", sans-serif; }
-.hi { font-family: "Noto Sans Devanagari", sans-serif; }
+.hi, .mr { font-family: "Noto Sans Devanagari", sans-serif; }
+.te { font-family: "Noto Sans Telugu", sans-serif; }
+.kn { font-family: "Noto Sans Kannada", sans-serif; }
+.ml { font-family: "Noto Sans Malayalam", sans-serif; }
 .en { font-family: "Andika", sans-serif; }
 
 /* ---------- top bar ---------- */

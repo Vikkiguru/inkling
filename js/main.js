@@ -7,7 +7,11 @@ import { sayLetter, speak, stopSpeaking, canSay, voiceFor, voicesLoaded, recordC
 
 const app = document.getElementById("app");
 const LISTS = Object.fromEntries(SCRIPTS.map((s) => [s, letterList(s)]));
-const CHEERS = { en: ["Super!", "Great job!", "Wow!"], ta: ["சூப்பர்!", "அருமை!", "பிரமாதம்!"], hi: ["शाबाश!", "बहुत अच्छे!", "कमाल!"] };
+const CHEERS = {
+  en: ["Super!", "Great job!", "Wow!"], ta: ["சூப்பர்!", "அருமை!", "பிரமாதம்!"], hi: ["शाबाश!", "बहुत अच्छे!", "कमाल!"],
+  te: ["శభాష్!", "చాలా బాగుంది!", "అద్భుతం!"], kn: ["ಶಾಬಾಸ್!", "ತುಂಬಾ ಚೆನ್ನಾಗಿದೆ!", "ಅದ್ಭುತ!"],
+  ml: ["കൊള്ളാം!", "നന്നായി!", "അടിപൊളി!"], mr: ["शाब्बास!", "छान!", "खूप छान!"],
+};
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const starRow = (n) => `<span class="mini-stars">${[0, 1, 2].map((k) => `<i class="${k < n ? "on" : ""}">★</i>`).join("")}</span>`;
@@ -177,7 +181,7 @@ function settingsView() {
         <div class="seg">${["slower", "slow", "normal"].map((k) => `<button data-speed="${k}" aria-pressed="${settings.speed === k}">${k}</button>`).join("")}</div></div>
       ${toggle("repeat", "Say it twice", "The letter, a short pause, then once more.")}
       ${toggle("recordVoice", "Record my own voice", "Adds 🎙 on each letter. Clips stay on this device.")}
-      <p class="note">Device voices — English ${voice("en")} · Tamil ${voice("ta")} · Hindi ${voice("hi")}</p>
+      <p class="note">Device voices — ${SCRIPTS.map((sc) => `${ALPHABETS[sc].label} ${voice(ALPHABETS[sc].lang)}`).join(" · ")}</p>
 
       <h2>Stroke editor</h2>
       <p class="note">Letters marked • have no stroke order yet: they can be traced freely and graded from the font shape.
@@ -292,6 +296,9 @@ function route() {
       document.fonts.load(`500 40px "Noto Sans Tamil"`, "அ"),
       document.fonts.load(`500 40px "Noto Sans Devanagari"`, "क"),
       document.fonts.load(`400 40px "Andika"`, "A"),
+      document.fonts.load(`500 40px "Noto Sans Telugu"`, "అ"),
+      document.fonts.load(`500 40px "Noto Sans Kannada"`, "ಅ"),
+      document.fonts.load(`500 40px "Noto Sans Malayalam"`, "അ"),
     ]);
   } catch { /* system fonts will do */ }
   addEventListener("hashchange", route);

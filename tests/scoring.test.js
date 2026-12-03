@@ -54,3 +54,38 @@ test("a reversed stroke is detected", () => {
 test("tiny scribbles are asked to be bigger", () => {
   assert.ok(gradeWriting(ref("A"), [[[50, 50], [55, 55]]]).tooSmall);
 });
+
+// ---------- wrong letter, by comparing with the rest of the alphabet ----------
+const rivalsOf = (ch) => Object.keys(EN_STROKES).filter((k) => k !== ch).map((k) => ({ k, pts: EN_STROKES[k].flatMap((s) => densify(s)) }));
+const gradeAmong = (want, ink, level) => {
+  const rv = rivalsOf(want);
+  const r = gradeWriting(ref(want), ink, { level, rivals: rv.map((x) => x.pts) });
+  return { ...r, looksLike: r.lookalike >= 0 ? rv[r.lookalike].k : null };
+};
+
+test("compared with the alphabet: shaky right letters are never called wrong, at any age", () => {
+  const shaky = (st, w) => st.map((s) => densify(s, 3).map(([x, y], i) => [x + Math.sin(i * 0.9) * w, y + Math.cos(i * 0.7) * w]));
+  for (const level of Object.values(LEVELS)) for (const ch of Object.keys(EN_STROKES)) for (const w of [2, 5, 8]) {
+    const r = gradeAmong(ch, shaky(EN_STROKES[ch], w), level);
+    assert.ok(!r.wrongLetter, `${level.id}: shaky ${ch} (wobble ${w}) called ${r.looksLike}`);
+  }
+});
+
+test("compared with the alphabet: a C written for an E is named as C", () => {
+  const r = gradeAmong("E", childish(EN_STROKES.C), LEVELS.little);
+  assert.ok(r.wrongLetter);
+  assert.equal(r.looksLike, "C");
+  assert.ok(r.stars <= 1);
+});
+
+test("compared with the alphabet: most wrong letters are caught and named", () => {
+  const letters = Object.keys(EN_STROKES);
+  let tried = 0, caught = 0, named = 0;
+  letters.forEach((want, i) => {
+    const wrote = letters[(i + 7) % letters.length];
+    const r = gradeAmong(want, childish(EN_STROKES[wrote]), LEVELS.learner);
+    tried++; if (r.wrongLetter) caught++; if (r.looksLike === wrote) named++;
+  });
+  assert.ok(caught / tried >= 0.85, `caught ${caught}/${tried}`);
+  assert.ok(named / tried >= 0.75, `named ${named}/${tried}`);
+});

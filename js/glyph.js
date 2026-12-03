@@ -4,8 +4,12 @@ export const FONTS = {
   en: "'Andika', 'Comic Sans MS', sans-serif",
   ta: "'Noto Sans Tamil', sans-serif",
   hi: "'Noto Sans Devanagari', sans-serif",
+  mr: "'Noto Sans Devanagari', sans-serif",
+  te: "'Noto Sans Telugu', sans-serif",
+  kn: "'Noto Sans Kannada', sans-serif",
+  ml: "'Noto Sans Malayalam', sans-serif",
 };
-const WEIGHT = { en: 400, ta: 500, hi: 500 };
+const WEIGHT = { en: 400, ta: 500, hi: 500, mr: 500, te: 500, kn: 500, ml: 500 };
 const FILL = 0.74; // the letter's ink spans 74% of the square
 
 const font = (script, px) => `${WEIGHT[script]} ${px}px ${FONTS[script]}`;

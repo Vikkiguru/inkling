@@ -4,7 +4,13 @@ import { densify, bounds, nearest, nearestDist, shareWithin, length, isTap } fro
 import { LEVELS, penalises } from "./levels.js";
 
 export const NEAR = 7.5; // default "on the line" distance; each age level sets its own
-const WRONG_LETTER = { near: 6, reach: 0.82 };
+// Wrong letter: another letter of the same alphabet fits the writing this much better than the one asked for.
+// Chosen to almost never accuse a right letter (measured on ~840 shaky right letters across six Indian scripts:
+// 1 false alarm, at extreme wobble) at the cost of catching about two in three wrong letters.
+const WRONG_LETTER = { ratio: 0.6, near: 6, reach: 0.82 };
+const sample = (pts, n = 150) => { const every = Math.max(1, Math.ceil(pts.length / n)); return pts.filter((_, i) => i % every === 0); };
+/** How badly the ink fits a letter's centre-line once lined up (mean distance; lower is better). */
+const fitCost = (inkPts, refPts) => alignInk(sample(inkPts, 200), sample(refPts)).cost;
 
 /**
  * Line the ink up with the reference: position plus per-axis scale (no rotation), refined by a few rounds of
@@ -17,28 +23,30 @@ export function alignInk(inkPts, refPts) {
   let sx = s0, sy = s0, tx = rb.cx - ib.cx * s0, ty = rb.cy - ib.cy * s0;
   const src = inkPts.filter((_, i) => i % 2 === 0), dst = refPts.filter((_, i) => i % 2 === 0);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  let cost = 0;
-  for (let round = 0; round < 8; round++) {
-    const moved = src.map(([x, y]) => [x * sx + tx, y * sy + ty]);
-    const pairs = [];
+  const pairUp = () => {
+    const moved = src.map(([x, y]) => [x * sx + tx, y * sy + ty]), pairs = [];
     moved.forEach((q, i) => { const [d, j] = nearest(q, dst); pairs.push([src[i], dst[j], d]); });
     dst.forEach((t) => { const [d, i] = nearest(t, moved); pairs.push([src[i], t, d]); });
+    return pairs;
+  };
+  for (let round = 0; round < 8; round++) {
+    const pairs = pairUp();
     const ds = pairs.map((p) => p[2]).sort((a, b) => a - b);
-    cost = ds.reduce((a, b) => a + b, 0) / ds.length;
     const cut = Math.max(5, ds[Math.floor(ds.length * 0.85)]);
     const use = round < 2 ? pairs : pairs.filter((p) => p[2] <= cut);
     const mean = (f) => use.reduce((a, p) => a + f(p), 0) / use.length;
     const ux = mean((p) => p[0][0]), uy = mean((p) => p[0][1]), vx = mean((p) => p[1][0]), vy = mean((p) => p[1][1]);
-    const varx = mean((p) => (p[0][0] - ux) ** 2), vary = mean((p) => (p[0][1] - uy) ** 2);
-    let nx = varx > 1 ? mean((p) => (p[0][0] - ux) * (p[1][0] - vx)) / varx : sx;
-    let ny = vary > 1 ? mean((p) => (p[0][1] - uy) * (p[1][1] - vy)) / vary : sy;
-    if (!(nx > 0)) nx = sx; if (!(ny > 0)) ny = sy;
+    const sdx = (k) => Math.sqrt(mean((p) => (p[k][0] - (k ? vx : ux)) ** 2)), sdy = (k) => Math.sqrt(mean((p) => (p[k][1] - (k ? vy : uy)) ** 2));
+    // scale = ratio of spreads, not a regression slope: a slope shrinks whenever pairings are imperfect,
+    // and over several rounds that squeezes the writing smaller than it really is
+    const nx = sdx(0) > 1 ? sdx(1) / sdx(0) : sx, ny = sdy(0) > 1 ? sdy(1) / sdy(0) : sy;
     const g = clamp(Math.sqrt(nx * ny), 0.75 * s0, 1.33 * s0), r = clamp(nx / ny, 0.8, 1.25);
     sx = g * Math.sqrt(r); sy = g / Math.sqrt(r);
     tx = vx - sx * ux; ty = vy - sy * uy;
   }
   const f = ([x, y]) => [x * sx + tx, y * sy + ty];
-  f.cost = cost;
+  const final = pairUp(); // the error of the transform actually returned
+  f.cost = final.reduce((a, p) => a + p[2], 0) / final.length;
   return f;
 }
 
@@ -52,10 +60,11 @@ const smooth = (errs, half = 3) => errs.map((_, i) => {
 /**
  * @param ref   { strokes?: number[][][], points: number[][] }  – points = dense reference centre-line
  * @param ink   the child's strokes (0..100 units, box coordinates)
- * @param opts  { level: a LEVELS entry (default "learner"), strict: parent's Strict switch }
+ * @param opts  { level: a LEVELS entry (default "learner"), strict: parent's Strict switch,
+ *                rivals: centre-lines of the alphabet's other letters, to catch a different letter }
  * @returns stars 0–3 plus everything needed to explain the grade on screen.
  */
-export function gradeWriting(ref, ink, { strict = false, level = LEVELS.learner } = {}) {
+export function gradeWriting(ref, ink, { strict = false, level = LEVELS.learner, rivals = null } = {}) {
   const near = level.near;
   const raw = ink.map((s) => densify(s));
   const all = raw.flat();
@@ -109,21 +118,30 @@ export function gradeWriting(ref, ink, { strict = false, level = LEVELS.learner 
     if (lose && stars > 1) stars -= 1;
   }
 
-  // Wrong letter? Same for every age: a shaky right letter still reaches nearly all of the letter's lines
-  // at a tight distance, a different letter doesn't. A line already counted as missed is left out here,
-  // so "the right letter minus one line" is judged by the level's own missed-line rule.
-  let from = 0, to = 0;
-  if (missing >= 0) {
-    for (let i = 0; i < missing; i++) from += densify(ref.strokes[i]).length;
-    to = from + densify(ref.strokes[missing]).length;
+  // Wrong letter? Same rule at every age.
+  let wrongLetter = false, lookalike = -1;
+  if (rivals?.length) {
+    // Compare with every other letter: shakiness hurts every comparison alike, so this holds for wobbly writing.
+    const own = fitCost(all, ref.points);
+    let best = Infinity;
+    rivals.forEach((r, i) => { const c = fitCost(all, r); if (c < best) { best = c; lookalike = i; } });
+    wrongLetter = best < WRONG_LETTER.ratio * own;
+    if (!wrongLetter) lookalike = -1;
+  } else {
+    // No alphabet to compare with: a shaky right letter still reaches nearly all of the letter's lines at a tight
+    // distance. A line already counted as missed is left out, so it's judged by the level's missed-line rule.
+    let from = 0, to = 0;
+    if (missing >= 0) {
+      for (let i = 0; i < missing; i++) from += densify(ref.strokes[i]).length;
+      to = from + densify(ref.strokes[missing]).length;
+    }
+    const rest = refErr.filter((_, i) => i < from || i >= to);
+    wrongLetter = rest.filter((e) => e <= WRONG_LETTER.near).length / Math.max(1, rest.length) < WRONG_LETTER.reach;
   }
-  const rest = refErr.filter((_, i) => i < from || i >= to);
-  const reach = rest.filter((e) => e <= WRONG_LETTER.near).length / Math.max(1, rest.length);
-  const wrongLetter = reach < WRONG_LETTER.reach;
   if (wrongLetter) stars = Math.min(stars, 1);
 
   return {
-    stars, near, coverage, precision, wrongLetter, squash, missing, reversed, order,
+    stars, near, coverage, precision, wrongLetter, lookalike, squash, missing, reversed, order,
     small: inkSize < 0.4 * refSize,
     fitted, inkErr, refErr,
   };

@@ -78,7 +78,7 @@ export function importStrokes(text) {
   const incoming = data.strokes || data;
   let n = 0;
   for (const [k, v] of Object.entries(incoming)) {
-    const ok = /^(en|ta|hi):/.test(k) && Array.isArray(v) && v.every((s) => Array.isArray(s) && s.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)));
+    const ok = /^[a-z]{2}:/.test(k) && Array.isArray(v) && v.every((s) => Array.isArray(s) && s.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)));
     if (ok) { custom[k] = v; n++; }
   }
   ls.set("inkling.strokes", custom);

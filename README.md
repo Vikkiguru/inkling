@@ -1,6 +1,6 @@
 # Inkling – letter practice
 
-Trace and write English, Tamil and Hindi letters with a finger. No build step, no backend.
+Trace and write English, Tamil, Hindi, Telugu, Kannada, Malayalam and Marathi letters with a finger. No build step, no backend.
 
 ```bash
 npm start      # http://localhost:5173  (node serve.js)
