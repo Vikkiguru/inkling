@@ -1,8 +1,9 @@
 // Grading a child's free writing against a letter.
 // The reference is either authored strokes (ordered, directed) or the font skeleton (unordered centre-line points).
 import { densify, bounds, nearest, nearestDist, shareWithin, length, isTap } from "./geometry.js";
+import { LEVELS, penalises } from "./levels.js";
 
-export const NEAR = 7.5; // units: ink this close to the letter counts as "on it"
+export const NEAR = 7.5; // default "on the line" distance; each age level sets its own
 
 /**
  * Line the ink up with the reference: position plus per-axis scale (no rotation), refined by a few rounds of
@@ -50,15 +51,17 @@ const smooth = (errs, half = 3) => errs.map((_, i) => {
 /**
  * @param ref   { strokes?: number[][][], points: number[][] }  – points = dense reference centre-line
  * @param ink   the child's strokes (0..100 units, box coordinates)
+ * @param opts  { level: a LEVELS entry (default "writer"), strict: parent's Strict switch }
  * @returns stars 0–3 plus everything needed to explain the grade on screen.
  */
-export function gradeWriting(ref, ink, { strict = false } = {}) {
+export function gradeWriting(ref, ink, { strict = false, level = LEVELS.writer } = {}) {
+  const near = level.near;
   const raw = ink.map((s) => densify(s));
   const all = raw.flat();
   if (!all.length) return { empty: true, stars: 0 };
   const ib = bounds(all), rb = bounds(ref.points);
   const inkSize = Math.max(ib.w, ib.h), refSize = Math.max(rb.w, rb.h);
-  if (inkSize < 14) return { tooSmall: true, stars: 0 };
+  if (inkSize < level.tooSmall) return { tooSmall: true, stars: 0 };
 
   const fit = alignInk(all, ref.points);
   const fitted = raw.map((s) => s.map(fit));
@@ -66,24 +69,25 @@ export function gradeWriting(ref, ink, { strict = false } = {}) {
 
   const refErr = smooth(ref.points.map((p) => nearestDist(p, flat)));
   const inkErr = fitted.map((s) => smooth(s.map((p) => nearestDist(p, ref.points))));
-  const coverage = refErr.filter((e) => e <= NEAR).length / refErr.length;
-  const precision = inkErr.flat().filter((e) => e <= NEAR).length / flat.length;
+  const coverage = refErr.filter((e) => e <= near).length / refErr.length;
+  const precision = inkErr.flat().filter((e) => e <= near).length / flat.length;
 
   const q = Math.min(coverage, precision);
-  let stars = q >= 0.9 ? 3 : q >= 0.78 ? 2 : q >= 0.55 ? 1 : 0;
+  const [t3, t2, t1] = level.stars;
+  let stars = q >= t3 ? 3 : q >= t2 ? 2 : q >= t1 ? 1 : 0;
 
   // wrong overall proportions (e.g. a squashed circle for a tall letter) caps the grade
   const ar = (b) => Math.max(b.w, 4) / Math.max(b.h, 4);
   const squash = Math.max(ar(ib) / ar(rb), ar(rb) / ar(ib));
-  if (squash > 1.6) stars = Math.min(stars, 1);
+  if (squash > level.squashMax) stars = Math.min(stars, 1);
 
   // with authored strokes we can say *which* line is missing, reversed or out of order
   let missing = -1, reversed = -1, order = null;
   if (ref.strokes) {
     const dense = ref.strokes.map((s) => densify(s));
-    const per = dense.map((s) => shareWithin(s, flat, NEAR));
+    const per = dense.map((s) => shareWithin(s, flat, near));
     missing = per.findIndex((c, i) => c < 0.5 && !isTap(ref.strokes[i]));
-    if (missing >= 0) stars = Math.min(stars, 1);
+    if (missing >= 0) stars = Math.min(stars, level.missingCap);
     // which of her strokes drew each letter stroke
     const owner = dense.map((s) => {
       let best = -1, bd = Infinity;
@@ -100,11 +104,12 @@ export function gradeWriting(ref, ink, { strict = false } = {}) {
     for (let i = 0; i < owner.length && !order; i++)
       for (let k = i + 1; k < owner.length; k++)
         if (owner[i] >= 0 && owner[k] >= 0 && owner[k] < owner[i]) { order = [i, k]; break; }
-    if (strict && stars > 1 && (reversed >= 0 || order)) stars -= 1;
+    const lose = (reversed >= 0 && penalises(level.direction, strict)) || (order && penalises(level.order, strict));
+    if (lose && stars > 1) stars -= 1;
   }
 
   return {
-    stars, coverage, precision, squash, missing, reversed, order,
+    stars, near, coverage, precision, squash, missing, reversed, order,
     small: inkSize < 0.4 * refSize,
     fitted, inkErr, refErr,
   };

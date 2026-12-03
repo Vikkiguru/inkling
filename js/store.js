@@ -1,5 +1,6 @@
 // Everything is kept on this device: progress, settings and custom strokes in localStorage, voice clips in IndexedDB.
 import { EN_STROKES } from "./strokes-en.js";
+import { LEVELS, levelForAge, nextLevel } from "./levels.js";
 
 const ls = {
   get(k, fallback) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
@@ -10,20 +11,42 @@ export const keyOf = (L) => `${L.script}:${L.ch}`;
 
 // ---------- settings ----------
 export const settings = Object.assign(
-  { strict: false, showLetterInWrite: true, sound: true, repeat: true, speed: "slow", recordVoice: false },
+  { age: null, level: null, strict: false, showLetterInWrite: true, sound: true, repeat: true, speed: "slow", recordVoice: false },
   ls.get("inkling.settings", {}),
 );
 export const saveSettings = () => ls.set("inkling.settings", settings);
 
+// ---------- age and level ----------
+export const currentLevel = () => LEVELS[settings.level] || LEVELS[settings.age ? levelForAge(settings.age) : "writer"];
+export function setAge(age) {
+  settings.age = age; settings.level = levelForAge(age);
+  saveSettings(); ls.set("inkling.run", []);
+}
+export function setLevel(id) { settings.level = id; saveSettings(); ls.set("inkling.run", []); }
+export const LEVEL_UP_AFTER = 8;   // 3-star Write results on different letters in a row
+export const TOO_HARD_AFTER = 5;   // 0-1 star Write results in a row on one letter
+
 // ---------- progress: best stars per letter per mode, plus attempts and streak ----------
 let progress = ls.get("inkling.progress", {});
 export const progressOf = (L) => progress[keyOf(L)] || { trace: 0, write: 0, tries: 0 };
+/** Saves a result and says whether to suggest the next level, or going back to Trace for this letter. */
 export function recordResult(L, mode, stars) {
   const p = (progress[keyOf(L)] ||= { trace: 0, write: 0, tries: 0 });
   p[mode] = Math.max(p[mode] || 0, stars);
   p.tries++; p.last = Date.now();
+  let levelUp = false, tooHard = false;
+  if (mode === "write") {
+    p.low = stars <= 1 ? (p.low || 0) + 1 : 0;
+    tooHard = p.low >= TOO_HARD_AFTER;
+    if (tooHard) p.low = 0;
+    let run = ls.get("inkling.run", []);
+    run = stars === 3 ? [...run.filter((k) => k !== keyOf(L)), keyOf(L)] : [];
+    levelUp = run.length >= LEVEL_UP_AFTER && !!nextLevel(currentLevel().id);
+    ls.set("inkling.run", levelUp ? [] : run);
+  }
   ls.set("inkling.progress", progress);
   bumpStreak();
+  return { levelUp, tooHard };
 }
 export function resetProgress() { progress = {}; ls.set("inkling.progress", progress); }
 

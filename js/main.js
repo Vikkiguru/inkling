@@ -1,7 +1,8 @@
 // Inkling: hash-routed views. #/  ·  #/ta  ·  #/ta/3  ·  #/ta/3/write  ·  #/settings  ·  #/edit/ta/3
 import { ALPHABETS, SCRIPTS, letterList } from "./alphabets.js";
 import { Board } from "./board.js";
-import { settings, saveSettings, progressOf, recordResult, resetProgress, streak, strokesFor, hasCustomStrokes, saveStrokes, exportStrokes, importStrokes } from "./store.js";
+import { settings, saveSettings, progressOf, recordResult, resetProgress, streak, strokesFor, hasCustomStrokes, saveStrokes, exportStrokes, importStrokes, currentLevel, setAge, setLevel } from "./store.js";
+import { LEVELS, AGES, nextLevel } from "./levels.js";
 import { sayLetter, speak, stopSpeaking, canSay, voiceFor, voicesLoaded, recordClip } from "./speech.js";
 
 const app = document.getElementById("app");
@@ -30,6 +31,7 @@ function home() {
   app.innerHTML = `
     <header class="top">
       <span class="brand">Inkling</span>
+      <a class="level-chip" href="#/settings" title="Writer's level">${currentLevel().icon} ${currentLevel().name}</a>
       ${days ? `<span class="streak" title="Days in a row">🔥 ${days}</span>` : ""}
       <a class="icon-btn" href="#/settings" aria-label="Grown-up settings">⚙️</a>
     </header>
@@ -62,7 +64,8 @@ function practice(sc, i, mode) {
   const list = LISTS[sc];
   if (!(i >= 0 && i < list.length)) { location.hash = `#/${sc}`; return; }
   const L = list[i];
-  const hidden = mode === "write" && !settings.showLetterInWrite;
+  const level = currentLevel();
+  const hidden = mode === "write" && !settings.showLetterInWrite && level.listeningGame;
   app.innerHTML = `
     <div class="practice">
       <header class="top">
@@ -84,6 +87,7 @@ function practice(sc, i, mode) {
         <div class="stars" id="stars"></div>
         <p class="tip" id="tip"></p>
         <div class="actions" id="actions"></div>
+        <div class="nudge" id="nudge" hidden></div>
       </aside>
     </div>`;
   const $ = (s) => app.querySelector(s);
@@ -96,12 +100,25 @@ function practice(sc, i, mode) {
       list.forEach((a) => $(`[data-a="${a.id}"]`).addEventListener("click", a.run));
     },
     finished: (m, stars) => {
-      recordResult(L, m, stars);
-      if (stars >= 2) celebrate(stars, L);
+      const { levelUp, tooHard } = recordResult(L, m, stars);
+      if (stars >= level.cheerFrom) celebrate(stars, L);
+      if (levelUp) {
+        const up = LEVELS[nextLevel(level.id)];
+        nudge(`👏 Lots of perfect letters! <b>Grown-up:</b> ready for ${up.icon} ${up.name} (ages ${up.ages})? Grading gets a bit stricter.`,
+          [["Yes, level up", () => { setLevel(up.id); route(); }], ["Not yet", null]]);
+      } else if (tooHard) {
+        nudge("This one is tricky! Let's trace it a few times first ✏️", [["Trace it", () => go("trace")], ["Keep writing", null]]);
+      }
     },
     switchMode: go,
     next: () => { location.hash = i + 1 < list.length ? `#/${sc}/${i + 1}${mode === "write" ? "/write" : ""}` : `#/${sc}`; },
   };
+  function nudge(html, buttons) {
+    const box = $("#nudge");
+    box.innerHTML = `<p>${html}</p><div>${buttons.map(([label], k) => `<button data-n="${k}" class="${k ? "" : "primary"}">${label}</button>`).join("")}</div>`;
+    box.hidden = false;
+    buttons.forEach(([, run], k) => box.querySelector(`[data-n="${k}"]`).addEventListener("click", () => { box.hidden = true; run?.(); }));
+  }
   const board = new Board($("#board"), L, mode, ui);
   teardown.push(() => board.destroy());
   $("#say").addEventListener("click", () => sayLetter(L));
@@ -152,8 +169,11 @@ function settingsView() {
   app.innerHTML = `
     <header class="top"><a class="icon-btn" href="#/" aria-label="Back">←</a><h1>For grown-ups</h1></header>
     <div class="settings">
+      <div class="row col"><div class="txt"><span>Writer's age</span>
+          <small>Sets how strict the stars are: ${currentLevel().icon} <b>${currentLevel().name}</b> level (ages ${currentLevel().ages}).</small></div>
+        <div class="ages">${AGES.map((a) => `<button data-age="${a}" aria-pressed="${settings.age === a}">${a === 10 ? "10+" : a}</button>`).join("")}</div></div>
       ${toggle("strict", "Strict checking", "Write mode also checks stroke order and direction (where stroke data exists).")}
-      ${toggle("showLetterInWrite", "Show the letter in Write mode", "Turn off for a listening game: hear the letter, write it from memory.")}
+      ${toggle("showLetterInWrite", "Show the letter in Write mode", currentLevel().listeningGame ? "Turn off for a listening game: hear the letter, write it from memory." : "The listening game starts at age 7, so the letter is always shown for now.")}
       ${toggle("sound", "Sound", "Say the letter when it opens and when 🔊 is tapped.")}
       <div class="row"><div class="txt"><span>Sound speed</span><small>Slower is easier to follow.</small></div>
         <div class="seg">${["slower", "slow", "normal"].map((k) => `<button data-speed="${k}" aria-pressed="${settings.speed === k}">${k}</button>`).join("")}</div></div>
@@ -176,6 +196,7 @@ function settingsView() {
   app.querySelectorAll("[data-key]").forEach((b) => b.addEventListener("click", () => {
     settings[b.dataset.key] = !settings[b.dataset.key]; saveSettings(); b.setAttribute("aria-checked", String(settings[b.dataset.key]));
   }));
+  app.querySelectorAll("[data-age]").forEach((b) => b.addEventListener("click", () => { setAge(+b.dataset.age); settingsView(); }));
   app.querySelectorAll("[data-speed]").forEach((b) => b.addEventListener("click", () => {
     settings.speed = b.dataset.speed; saveSettings();
     app.querySelectorAll("[data-speed]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
@@ -240,10 +261,24 @@ function editor(sc, i) {
   sizeBoard();
 }
 
+// ---------- first open: how old is the writer? ----------
+function ageView() {
+  app.innerHTML = `
+    <section class="age-ask">
+      <span class="brand">Inkling</span>
+      <h1>How old is the writer?</h1>
+      <p>So the stars are just right — not too easy, not too hard.</p>
+      <div class="age-grid">${AGES.map((a) => `<button data-age="${a}">${a === 10 ? "10+" : a}</button>`).join("")}</div>
+      <p class="note">Grown-ups can change this any time in ⚙️ Settings. It stays on this device.</p>
+    </section>`;
+  app.querySelectorAll("[data-age]").forEach((b) => b.addEventListener("click", () => { setAge(+b.dataset.age); route(); }));
+}
+
 // ---------- router ----------
 function route() {
   clear();
   const parts = (location.hash.slice(1) || "/").split("/").filter(Boolean);
+  if (!settings.age && parts[0] !== "settings" && parts[0] !== "edit") return ageView();
   if (!parts.length) return home();
   if (parts[0] === "settings") return settingsView();
   if (parts[0] === "edit" && LISTS[parts[1]]) return editor(parts[1], +parts[2] || 0);

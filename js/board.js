@@ -2,8 +2,9 @@
 // Modes: "trace" (guided), "write" (free, then graded) and "edit" (a grown-up draws the stroke order).
 import { densify, length, dist, centroid, simplify, resample, isTap, shareWithin } from "./geometry.js";
 import { drawGlyph, glyphShape } from "./glyph.js";
-import { gradeWriting, followShare, NEAR } from "./scoring.js";
-import { strokesFor, hasCustomStrokes, settings } from "./store.js";
+import { gradeWriting, followShare } from "./scoring.js";
+import { strokesFor, hasCustomStrokes, settings, currentLevel } from "./store.js";
+import { penalises, mentions } from "./levels.js";
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
@@ -16,6 +17,8 @@ export class Board {
    */
   constructor(host, L, mode, ui) {
     Object.assign(this, { host, L, mode, ui });
+    this.level = currentLevel();
+    this.near = this.level.near;
     this.strokes = mode === "edit" ? null : strokesFor(L);
     this.shape = glyphShape(L.ch, L.script);
     // the line we grade against: authored strokes when there are some, else the font's centre-line
@@ -139,21 +142,21 @@ export class Board {
 
   // ---------- trace: one authored stroke at a time ----------
   traceGuided(s) {
-    const T = this.strokes[this.k], Td = this.strokeDense[this.k], tol = 9;
-    if (isTap(T)) return dist(centroid(s), centroid(T)) < 9 ? this.acceptStroke(1) : this.miss("Tap the dot ●");
+    const T = this.strokes[this.k], Td = this.strokeDense[this.k], { tol, follow: need, cover } = this.level.trace;
+    if (isTap(T)) return dist(centroid(s), centroid(T)) < tol ? this.acceptStroke(1) : this.miss("Tap the dot ●");
     const follow = followShare(s, Td, tol);
-    if (follow < 0.6 || length(s) < 3) return this.miss("Stay on the dotted line 🙂");
+    if (follow < need || length(s) < 3) return this.miss("Stay on the dotted line 🙂");
     if (!this.partial.length) {
       this.backwards = length(T) > 15 && dist(s[0], T[T.length - 1]) + 6 < dist(s[0], T[0]);
-      if (this.backwards && settings.strict) return this.miss("Start at the green dot ●");
+      if (this.backwards && penalises(this.level.direction, settings.strict)) return this.miss("Start at the green dot ●");
     }
     this.partial.push(s);
-    if (shareWithin(Td, this.partial.flatMap((p) => densify(p)), tol) >= 0.8) return this.acceptStroke(follow);
+    if (shareWithin(Td, this.partial.flatMap((p) => densify(p)), tol) >= cover) return this.acceptStroke(follow);
     this.ui.tip("Keep going… 👍"); this.paint();
   }
   acceptStroke(score) {
     this.scores.push(score); this.partial = []; this.k++;
-    if (this.backwards && !this.warnedDirection) { this.warnedDirection = true; this.ui.tip("Good! Next time start at the green dot ●", "warn"); }
+    if (this.backwards && !this.warnedDirection && mentions(this.level.direction)) { this.warnedDirection = true; this.ui.tip("Good! Next time start at the green dot ●", "warn"); }
     else this.ui.tip(this.k < this.strokes.length ? "Yes! Now the next one ➜" : "", "good");
     this.backwards = false;
     this.paintGuide(); this.paint();
@@ -162,12 +165,13 @@ export class Board {
 
   // ---------- trace: no stroke data, follow the font's centre-line freely ----------
   traceFree(s) {
-    if (followShare(s, this.refPoints, 9) < 0.5 || length(s) < 3) return this.miss("Stay on the dotted line 🙂");
+    const { tol, follow, cover } = this.level.trace;
+    if (followShare(s, this.refPoints, tol) < follow - 0.1 || length(s) < 3) return this.miss("Stay on the dotted line 🙂");
     this.ink.push(s);
-    this.scores.push(followShare(s, this.refPoints, 6));
-    const covered = shareWithin(this.refPoints, this.ink.flatMap((p) => densify(p)), NEAR);
+    this.scores.push(followShare(s, this.refPoints, this.near - 1.5));
+    const covered = shareWithin(this.refPoints, this.ink.flatMap((p) => densify(p)), this.near);
     this.paintGuide(); this.paint();
-    if (covered >= 0.85) this.finishTrace();
+    if (covered >= Math.min(0.9, cover + 0.05)) this.finishTrace();
     else this.ui.tip(covered > 0.5 ? "Almost there — fill in the dotted parts 👍" : "Keep going… 👍");
   }
 
@@ -181,7 +185,7 @@ export class Board {
   finishTrace() {
     this.finished = true;
     const avg = this.scores.reduce((a, b) => a + b, 0) / Math.max(1, this.scores.length);
-    const stars = avg >= 0.9 ? 3 : avg >= 0.75 ? 2 : 1;
+    const stars = avg >= this.level.stars[0] ? 3 : avg >= this.level.stars[1] ? 2 : 1;
     this.ui.stars(stars);
     this.ui.finished("trace", stars);
     this.ui.tip(stars === 3 ? "Perfect tracing! Now try ⭐ Write" : "Well done! Trace again or try ⭐ Write", "good");
@@ -192,25 +196,42 @@ export class Board {
   // ---------- write: grade at the end ----------
   check() {
     if (!this.ink.length) return this.ui.tip("Write the letter first ✍️", "warn");
-    const r = gradeWriting({ strokes: this.strokes, points: this.refPoints }, this.ink, { strict: settings.strict });
+    const r = gradeWriting({ strokes: this.strokes, points: this.refPoints }, this.ink, { strict: settings.strict, level: this.level });
     if (r.tooSmall) return this.ui.tip("Write it bigger — fill the box! 📏", "warn");
     this.result = r;
+    this.near = r.near;
     this.ui.stars(r.stars);
     this.ui.finished("write", r.stars);
+    const { tip, kind } = this.level.gentleTips ? this.gentleTip(r) : this.fullTip(r);
+    this.ui.tip(tip, kind);
+    this.actions("writeDone");
+    this.paintGuide(); this.paint();
+    if (r.reversed >= 0 && r.missing < 0 && mentions(this.level.direction)) setTimeout(() => this.demo([r.reversed]), 900);
+  }
+
+  /** Little and Learner levels: short, positive, one thing at a time. */
+  gentleTip(r) {
+    if (r.stars === 3) return { tip: "Wonderful! ⭐⭐⭐", kind: "good" };
+    if (r.small && r.stars < 2) return { tip: "Make it bigger! 📏", kind: "warn" };
+    if (r.missing >= 0) return { tip: "Great try! One more line — see the orange dashes 🌟", kind: "warn" };
+    if (r.reversed >= 0 && mentions(this.level.direction)) return { tip: `Super! Start line ${r.reversed + 1} at the green dot next time ●`, kind: "good" };
+    if (r.stars === 2) return { tip: "Very good! 🌟", kind: "good" };
+    return { tip: r.stars === 1 ? "Great try! Let's do it again 🌟" : "Let's trace it first ✏️", kind: "warn" };
+  }
+
+  /** Writer and Pro levels: the most useful fix. */
+  fullTip(r) {
     let tip, kind = "warn";
     if (r.small && r.stars < 2) tip = "Write it bigger — fill the box! 📏";
     else if (r.missing >= 0) tip = `You missed line ${r.missing + 1} — see the orange dashes`;
     else if (r.precision < 0.85) tip = "Some lines went off the letter — see the orange bits";
     else if (r.coverage < 0.85) tip = "A part is missing — see the orange dashes";
-    else if (r.reversed >= 0) tip = `Line ${r.reversed + 1}: start from the other end — watch!`;
-    else if (r.order && settings.strict) tip = `Draw line ${r.order[0] + 1} before line ${r.order[1] + 1}`;
+    else if (r.reversed >= 0 && mentions(this.level.direction)) tip = `Line ${r.reversed + 1}: start from the other end — watch!`;
+    else if (r.order && mentions(this.level.order)) tip = `Draw line ${r.order[0] + 1} before line ${r.order[1] + 1}`;
     else if (r.stars === 3) { tip = "Wonderful! ⭐⭐⭐"; kind = "good"; }
     else { tip = r.stars === 2 ? "Very good! Once more for 3 stars" : "Good try! Let's practise again"; kind = r.stars === 2 ? "good" : "warn"; }
     if (r.stars === 3 && r.small) tip += " (next time, a bit bigger 📏)";
-    this.ui.tip(tip, kind);
-    this.actions("writeDone");
-    this.paintGuide(); this.paint();
-    if (r.reversed >= 0 && r.missing < 0) setTimeout(() => this.demo([r.reversed]), 900);
+    return { tip, kind };
   }
 
   // ---------- "show me" animation ----------
@@ -285,7 +306,7 @@ export class Board {
         }
       } else if (!this.finished) {
         const ink = this.ink.flatMap((p) => densify(p));
-        const todo = ink.length ? this.refPoints.filter((p) => !ink.some((q) => (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= NEAR * NEAR)) : this.refPoints;
+        const todo = ink.length ? this.refPoints.filter((p) => !ink.some((q) => (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= this.near * this.near)) : this.refPoints;
         this.dots(ctx, todo, c.path + "cc", 0.75, 2);
       }
     } else if (this.result) {
@@ -298,10 +319,10 @@ export class Board {
         let off = 0;
         this.strokeDense.forEach((s, i) => {
           if (i === missing) this.line(ctx, s, c.warn, 4, [2.5, 3]);
-          else s.forEach((p, j) => { if (refErr[off + j] > NEAR) run.push(p); else flush(); });
+          else s.forEach((p, j) => { if (refErr[off + j] > this.near) run.push(p); else flush(); });
           flush(); off += s.length;
         });
-      } else this.dots(ctx, this.refPoints.filter((_, i) => refErr[i] > NEAR), c.warn, 1.1, 1);
+      } else this.dots(ctx, this.refPoints.filter((_, i) => refErr[i] > this.near), c.warn, 1.1, 1);
     }
     // write mode before checking: an empty box on purpose — the letter is only on the card above
   }
@@ -320,7 +341,7 @@ export class Board {
       const { fitted, inkErr } = this.result;
       fitted.forEach((s, i) => {
         if (s.length === 1) return this.line(ctx, s, good, 5.5);
-        for (let j = 1; j < s.length; j++) this.line(ctx, [s[j - 1], s[j]], inkErr[i][j] <= NEAR ? good : warn, 5.5);
+        for (let j = 1; j < s.length; j++) this.line(ctx, [s[j - 1], s[j]], inkErr[i][j] <= this.near ? good : warn, 5.5);
       });
     } else {
       for (const s of this.ink) this.line(ctx, s, ink, this.mode === "edit" ? 3 : 5.5);

@@ -155,3 +155,24 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .strip-tile { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); font-size: 22px; }
 .strip-tile.has { background: color-mix(in srgb, var(--good) 16%, var(--card)); }
 .strip-tile.here { outline: 3px solid var(--brand); }
+
+/* ---------- age question, level chip, nudges ---------- */
+.age-ask { max-width: 520px; margin: 8vh auto 0; text-align: center; display: flex; flex-direction: column; gap: 10px; }
+.age-ask h1 { font-size: 32px; margin: 6px 0 0; font-weight: 800; }
+.age-ask p { margin: 0; color: var(--muted); }
+.age-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0; }
+.age-grid button {
+  aspect-ratio: 1; border: 0; border-radius: 22px; background: var(--card); box-shadow: var(--shadow);
+  font-size: 34px; font-weight: 800; color: var(--brand);
+}
+.age-grid button:active { transform: scale(.95); }
+.level-chip { background: var(--card); box-shadow: var(--shadow); border-radius: 99px; padding: 4px 12px; font-weight: 800; font-size: 15px; }
+.row.col { flex-direction: column; align-items: stretch; }
+.ages { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.ages button { border: 0; padding: 8px 0; border-radius: 10px; background: var(--soft); font-weight: 800; }
+.ages button[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.nudge { background: var(--card); box-shadow: var(--shadow); border-radius: 16px; padding: 12px 14px; border: 2px solid var(--star); }
+.nudge p { margin: 0 0 10px; font-size: 16px; }
+.nudge div { display: flex; gap: 8px; }
+.nudge button { flex: 1; border: 0; padding: 10px; border-radius: 12px; background: var(--soft); font-weight: 800; }
+.nudge button.primary { background: var(--brand); color: #fff; }
