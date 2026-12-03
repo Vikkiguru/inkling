@@ -1,0 +1,6 @@
+{
+  "name": "inkling",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node serve.js", "test": "node --test tests/*.test.js" }
+}

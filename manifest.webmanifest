@@ -1,0 +1,9 @@
+{
+  "name": "Inkling · Letter Practice",
+  "short_name": "Inkling",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f7ff",
+  "theme_color": "#f3f7ff",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

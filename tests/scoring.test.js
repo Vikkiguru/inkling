@@ -1,0 +1,41 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { gradeWriting } from "../js/scoring.js";
+import { densify } from "../js/geometry.js";
+import { EN_STROKES } from "../js/strokes-en.js";
+
+const ref = (ch) => ({ strokes: EN_STROKES[ch], points: EN_STROKES[ch].flatMap((s) => densify(s)) });
+// a child's version: smaller, shifted, a little wobbly
+const childish = (strokes, k = 0.7, dx = 8, dy = 5, wob = 1.2) =>
+  strokes.map((s) => densify(s, 3).map(([x, y], i) => [x * k + dx + Math.sin(i * 1.7) * wob, y * k + dy + Math.cos(i * 1.3) * wob]));
+
+test("every letter written well earns 3 stars", () => {
+  for (const ch of Object.keys(EN_STROKES)) {
+    const r = gradeWriting(ref(ch), childish(EN_STROKES[ch]));
+    assert.equal(r.stars, 3, `${ch}: cov ${r.coverage.toFixed(2)} prec ${r.precision.toFixed(2)}`);
+  }
+});
+
+test("a different letter scores at most 1 star", () => {
+  const pairs = [["O", "L"], ["A", "O"], ["H", "S"], ["T", "M"], ["E", "C"], ["X", "O"], ["B", "V"]];
+  for (const [want, wrote] of pairs) {
+    const r = gradeWriting(ref(want), childish(EN_STROKES[wrote]));
+    assert.ok(r.stars <= 1, `${want} vs ${wrote}: ${r.stars} stars`);
+  }
+});
+
+test("leaving out a line is flagged", () => {
+  const r = gradeWriting(ref("E"), childish(EN_STROKES.E.slice(0, 3)));
+  assert.equal(r.missing, 3);
+  assert.ok(r.stars <= 1);
+});
+
+test("a reversed stroke is detected", () => {
+  const strokes = EN_STROKES.T.map((s, i) => (i === 1 ? s.slice().reverse() : s));
+  assert.equal(gradeWriting(ref("T"), childish(strokes)).reversed, 1);
+  assert.equal(gradeWriting(ref("T"), childish(strokes), { strict: true }).stars, 2);
+});
+
+test("tiny scribbles are asked to be bigger", () => {
+  assert.ok(gradeWriting(ref("A"), [[[50, 50], [55, 55]]]).tooSmall);
+});
